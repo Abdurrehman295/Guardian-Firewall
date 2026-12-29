@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+# .NET
+**/bin/
+**/obj/
+.vs/
+# Signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env

@@ -1,0 +1,9 @@
+<Window x:Class="GuardianFirewall.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Guardian Firewall" Height="420" Width="620" WindowStartupLocation="CenterScreen">
+  <Grid Margin="28">
+    <StackPanel>
+      <TextBlock Text="Guardian Firewall" FontSize="28" FontWeight="Bold" Margin="0,0,0,18"/>
+      <TextBlock Text="Windows development preview" FontSize="18" Margin="0,0,0,12"/>
+      <TextBlock TextWrapping="Wrap" Text="This is a management-shell preview only. Windows traffic filtering is not active. No firewall rules are changed by this preview. Do not rely on it as a firewall."/>
+    </StackPanel>
+  </Grid>
+</Window>

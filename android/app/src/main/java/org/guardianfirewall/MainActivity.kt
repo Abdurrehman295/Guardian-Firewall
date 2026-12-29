@@ -30,7 +30,7 @@ class MainActivity : Activity() {
                     startRequested = false
                 } else if (SystemClock.elapsedRealtime() - startRequestedAt > 10000L) {
                     startRequested = false
-                    status.text = "Could not confirm DNS filter startup. Check VPN status or stop the service."
+                    status.text = "Startup not confirmed. VPN is not reported as active."
                     toggle.text = "Start DNS filter"
                 }
             }
@@ -109,15 +109,22 @@ class MainActivity : Activity() {
     }
 
     private fun toggleProtection() {
-        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        val running = prefs.getBoolean("running", false)
+        val running = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getBoolean("running", false)
         if (running || startRequested) {
             startRequested = false
-            prefs.edit().putBoolean("running", false).apply()
-            stopService(Intent(this, GuardianVpnService::class.java))
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("running", false).apply()
+            val stopIntent = Intent(this, GuardianVpnService::class.java)
+                .setAction(GuardianVpnService.ACTION_STOP)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(stopIntent)
+            } else {
+                startService(stopIntent)
+            }
             status.text = "Stopping DNS filter…"
             toggle.text = "Stopping…"
-            handler.postDelayed({ refreshState() }, 500L)
+            handler.postDelayed({ refreshState() }, 700L)
             return
         }
 

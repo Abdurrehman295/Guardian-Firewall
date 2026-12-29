@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -13,6 +16,27 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var toggle: Button
+    private val handler = Handler(Looper.getMainLooper())
+    private var startRequestedAt = 0L
+    private var startRequested = false
+
+    private val statePoll = object : Runnable {
+        override fun run() {
+            refreshState()
+            if (startRequested) {
+                val running = getSharedPreferences(PREFS, MODE_PRIVATE)
+                    .getBoolean("running", false)
+                if (running) {
+                    startRequested = false
+                } else if (SystemClock.elapsedRealtime() - startRequestedAt > 10000L) {
+                    startRequested = false
+                    status.text = "Could not confirm DNS filter startup. Check VPN status or stop the service."
+                    toggle.text = "Start DNS filter"
+                }
+            }
+            handler.postDelayed(this, 700L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,6 +46,13 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshState()
+        handler.removeCallbacks(statePoll)
+        handler.post(statePoll)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(statePoll)
+        super.onPause()
     }
 
     private fun render() {
@@ -64,18 +95,29 @@ class MainActivity : Activity() {
     private fun refreshState() {
         val running = getSharedPreferences(PREFS, MODE_PRIVATE)
             .getBoolean("running", false)
-        status.text = if (running) "DNS filter: running" else "DNS filter: stopped"
-        toggle.text = if (running) "Stop DNS filter" else "Start DNS filter"
+        if (running) {
+            startRequested = false
+            status.text = "DNS filter: running"
+            toggle.text = "Stop DNS filter"
+        } else if (startRequested) {
+            status.text = "Starting DNS filter…"
+            toggle.text = "Cancel start / Stop"
+        } else {
+            status.text = "DNS filter: stopped"
+            toggle.text = "Start DNS filter"
+        }
     }
 
     private fun toggleProtection() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val running = prefs.getBoolean("running", false)
-        if (running) {
-            // Update the UI immediately; Service.onDestroy also confirms stopped.
+        if (running || startRequested) {
+            startRequested = false
             prefs.edit().putBoolean("running", false).apply()
             stopService(Intent(this, GuardianVpnService::class.java))
-            refreshState()
+            status.text = "Stopping DNS filter…"
+            toggle.text = "Stopping…"
+            handler.postDelayed({ refreshState() }, 500L)
             return
         }
 
@@ -97,6 +139,8 @@ class MainActivity : Activity() {
     }
 
     private fun startGuardianService() {
+        startRequested = true
+        startRequestedAt = SystemClock.elapsedRealtime()
         val intent = Intent(this, GuardianVpnService::class.java)
             .setAction(GuardianVpnService.ACTION_START)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -105,7 +149,7 @@ class MainActivity : Activity() {
             startService(intent)
         }
         status.text = "Starting DNS filter…"
-        toggle.text = "Starting…"
+        toggle.text = "Cancel start / Stop"
     }
 
     companion object {

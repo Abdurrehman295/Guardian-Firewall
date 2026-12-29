@@ -1,37 +1,111 @@
 package org.guardianfirewall
 
 import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
-import android.graphics.Typeface
 import android.view.Gravity
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
 class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var toggle: Button
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        render()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshState()
+    }
+
+    private fun render() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(32, 48, 32, 32)
+            gravity = Gravity.TOP
+            setPadding(28, 44, 28, 28)
         }
         val title = TextView(this).apply {
             text = "Guardian Firewall"
             textSize = 28f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.BOLD)
         }
-        val status = TextView(this).apply {
-            text = "Development preview"
+        status = TextView(this).apply {
             textSize = 18f
-            setPadding(0, 24, 0, 16)
+            setPadding(0, 28, 0, 12)
         }
-        val detail = TextView(this).apply {
-            text = "The Android traffic-filtering engine is not enabled in this build. This preview does not protect network traffic. Do not rely on it as a firewall."
+        val details = TextView(this).apply {
+            textSize = 15f
+            text = "Early access: local DNS filtering only. Guardian routes DNS requests through this phone and checks a small on-device blocklist. Other network traffic is not inspected or filtered. This is not a complete firewall or antivirus."
+        }
+        toggle = Button(this).apply {
             textSize = 16f
+            setOnClickListener { toggleProtection() }
+        }
+        val note = TextView(this).apply {
+            textSize = 13f
+            setPadding(0, 22, 0, 0)
+            text = "No account or remote server is required. DNS requests that are not blocked are forwarded to Cloudflare DNS (1.1.1.1)."
         }
         root.addView(title)
         root.addView(status)
-        root.addView(detail)
+        root.addView(toggle)
+        root.addView(details)
+        root.addView(note)
         setContentView(root)
+        refreshState()
+    }
+
+    private fun refreshState() {
+        val running = getSharedPreferences("guardian", MODE_PRIVATE)
+            .getBoolean("running", false)
+        status.text = if (running) "DNS filter: running" else "DNS filter: stopped"
+        toggle.text = if (running) "Stop DNS filter" else "Start DNS filter"
+    }
+
+    private fun toggleProtection() {
+        val running = getSharedPreferences("guardian", MODE_PRIVATE)
+            .getBoolean("running", false)
+        if (running) {
+            stopService(Intent(this, GuardianVpnService::class.java))
+            refreshState()
+            return
+        }
+
+        val consentIntent = VpnService.prepare(this)
+        if (consentIntent != null) {
+            @Suppress("DEPRECATION")
+            startActivityForResult(consentIntent, VPN_REQUEST)
+        } else {
+            startGuardianService()
+        }
+    }
+
+    @Deprecated("Uses the platform VPN consent result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == VPN_REQUEST && resultCode == RESULT_OK) {
+            startGuardianService()
+        }
+    }
+
+    private fun startGuardianService() {
+        val intent = Intent(this, GuardianVpnService::class.java)
+            .setAction(GuardianVpnService.ACTION_START)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        status.text = "Starting DNS filter…"
+    }
+
+    companion object {
+        private const val VPN_REQUEST = 4107
     }
 }

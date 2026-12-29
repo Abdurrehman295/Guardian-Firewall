@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         val note = TextView(this).apply {
             textSize = 13f
             setPadding(0, 22, 0, 0)
-            text = "No account or remote server is required. DNS requests that are not blocked are forwarded to Cloudflare DNS (1.1.1.1)."
+            text = "No account or remote server is required. DNS requests that are not blocked are forwarded to Cloudflare DNS (1.1.1.1). If an app loses connectivity, stop filtering and report the issue."
         }
         root.addView(title)
         root.addView(status)
@@ -62,16 +62,18 @@ class MainActivity : Activity() {
     }
 
     private fun refreshState() {
-        val running = getSharedPreferences("guardian", MODE_PRIVATE)
+        val running = getSharedPreferences(PREFS, MODE_PRIVATE)
             .getBoolean("running", false)
         status.text = if (running) "DNS filter: running" else "DNS filter: stopped"
         toggle.text = if (running) "Stop DNS filter" else "Start DNS filter"
     }
 
     private fun toggleProtection() {
-        val running = getSharedPreferences("guardian", MODE_PRIVATE)
-            .getBoolean("running", false)
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val running = prefs.getBoolean("running", false)
         if (running) {
+            // Update the UI immediately; Service.onDestroy also confirms stopped.
+            prefs.edit().putBoolean("running", false).apply()
             stopService(Intent(this, GuardianVpnService::class.java))
             refreshState()
             return
@@ -103,9 +105,11 @@ class MainActivity : Activity() {
             startService(intent)
         }
         status.text = "Starting DNS filter…"
+        toggle.text = "Starting…"
     }
 
     companion object {
         private const val VPN_REQUEST = 4107
+        private const val PREFS = "guardian"
     }
 }

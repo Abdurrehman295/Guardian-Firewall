@@ -117,11 +117,7 @@ class MainActivity : Activity() {
                 .putBoolean("running", false).apply()
             val stopIntent = Intent(this, GuardianVpnService::class.java)
                 .setAction(GuardianVpnService.ACTION_STOP)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(stopIntent)
-            } else {
-                startService(stopIntent)
-            }
+            startService(stopIntent)
             status.text = "Stopping DNS filter…"
             toggle.text = "Stopping…"
             handler.postDelayed({ refreshState() }, 700L)

@@ -182,7 +182,9 @@ class GuardianVpnService : VpnService() {
 
         val sourceAddress = packet.copyOfRange(16, 20)
         val destinationAddress = packet.copyOfRange(12, 16)
-        return buildIpv4UdpPacket(sourceAddress, destinationAddress, 53, sourcePort, dnsResponse)
+        // A DNS reply must appear to come from the virtual DNS server and return to the app.
+        // The previous order reversed these addresses, causing clients to reject valid replies.
+        return buildIpv4UdpPacket(destinationAddress, sourceAddress, 53, sourcePort, dnsResponse)
     }
 
     /**

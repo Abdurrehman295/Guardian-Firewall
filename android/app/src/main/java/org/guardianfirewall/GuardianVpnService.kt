@@ -165,21 +165,45 @@ class GuardianVpnService : VpnService() {
         val dnsResponse = if (blocked) {
             makeNxDomain(dnsQuery)
         } else {
-            try {
-                val upstreamAddress = InetAddress.getByName(UPSTREAM_DNS)
-                socket.send(DatagramPacket(dnsQuery, dnsQuery.size, upstreamAddress, 53))
-                val buffer = ByteArray(4096)
-                val reply = DatagramPacket(buffer, buffer.size)
-                socket.receive(reply)
-                buffer.copyOf(reply.length)
-            } catch (_: Exception) {
-                return null
-            }
+            resolveDns(dnsQuery, socket) ?: return null
         }
 
         val sourceAddress = packet.copyOfRange(16, 20)
         val destinationAddress = packet.copyOfRange(12, 16)
         return buildIpv4UdpPacket(sourceAddress, destinationAddress, 53, sourcePort, dnsResponse)
+    }
+
+    /**
+     * Try independent public resolvers and accept only a reply matching this query.
+     * This prevents a delayed UDP reply from being mistaken for another app's DNS answer.
+     */
+    private fun resolveDns(query: ByteArray, socket: DatagramSocket): ByteArray? {
+        val queryId = readU16(query, 0)
+        val buffer = ByteArray(4096)
+        for (resolver in UPSTREAM_DNS_SERVERS) {
+            try {
+                val address = InetAddress.getByName(resolver)
+                socket.soTimeout = 1400
+                socket.send(DatagramPacket(query, query.size, address, 53))
+                val deadline = android.os.SystemClock.elapsedRealtime() + 1400L
+                while (android.os.SystemClock.elapsedRealtime() < deadline && active) {
+                    val reply = DatagramPacket(buffer, buffer.size)
+                    socket.receive(reply)
+                    if (reply.address == address && reply.port == 53 &&
+                        reply.length >= 12 &&
+                        readU16(buffer, 0) == queryId &&
+                        (readU16(buffer, 2) and 0x8000) != 0) {
+                        return buffer.copyOf(reply.length)
+                    }
+                }
+            } catch (_: java.net.SocketTimeoutException) {
+                // Try the next resolver.
+            } catch (_: Exception) {
+                if (!active) return null
+                // A resolver may be unreachable; continue to the fallback.
+            }
+        }
+        return null
     }
 
     private fun readQueryName(dns: ByteArray): String? {
@@ -311,7 +335,7 @@ class GuardianVpnService : VpnService() {
         private const val NOTIFICATION_ID = 41
         private const val LOCAL_ADDRESS = "10.111.0.1"
         private const val VIRTUAL_DNS = "10.111.0.2"
-        private const val UPSTREAM_DNS = "1.1.1.1"
+        private val UPSTREAM_DNS_SERVERS = listOf("1.1.1.1", "8.8.8.8")
         private val BLOCKED_DOMAINS = setOf(
             "doubleclick.net", "googlesyndication.com", "googleadservices.com",
             "adnxs.com", "adservice.google.com", "taboola.com", "outbrain.com"

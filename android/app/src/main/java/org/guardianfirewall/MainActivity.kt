@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -121,6 +122,17 @@ class MainActivity : Activity() {
             status.text = "Stopping DNS filter…"
             toggle.text = "Stopping…"
             handler.postDelayed({ refreshState() }, 700L)
+            return
+        }
+
+        // Strict Private DNS (for example AdGuard DNS-over-TLS) cannot be
+        // transparently chained by this early DNS-only VPN. Refuse to start
+        // rather than silently breaking browser name resolution.
+        val privateDnsMode = Settings.Global.getString(contentResolver, "private_dns_mode")
+        val privateDnsProvider = Settings.Global.getString(contentResolver, "private_dns_specifier")
+        if (privateDnsMode == "hostname" && !privateDnsProvider.isNullOrBlank()) {
+            status.text = "AdGuard Private DNS is enabled. This Guardian version cannot safely run alongside encrypted Private DNS. Keep Guardian stopped to preserve browsing."
+            toggle.text = "Start DNS filter"
             return
         }
 

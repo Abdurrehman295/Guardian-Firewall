@@ -159,6 +159,8 @@ class GuardianVpnService : VpnService() {
         val dnsLength = udpLength - 8
         if (dnsLength < 12) return null
         val dnsQuery = packet.copyOfRange(dnsOffset, dnsOffset + dnsLength)
+        // Accept only a single standard DNS question. Reject malformed, response,
+        // multi-question, and unsupported opcode packets before forwarding.
         val domain = readQueryName(dnsQuery) ?: return null
 
         val blocked = BLOCKED_DOMAINS.any { domain == it || domain.endsWith(".$it") }
@@ -192,7 +194,7 @@ class GuardianVpnService : VpnService() {
                     if (reply.address == address && reply.port == 53 &&
                         reply.length >= 12 &&
                         readU16(buffer, 0) == queryId &&
-                        (readU16(buffer, 2) and 0x8000) != 0) {
+                        isMatchingDnsReply(query, buffer, reply.length)) {
                         return buffer.copyOf(reply.length)
                     }
                 }
@@ -207,7 +209,10 @@ class GuardianVpnService : VpnService() {
     }
 
     private fun readQueryName(dns: ByteArray): String? {
-        if (dns.size < 17) return null
+        if (dns.size < 17 || readU16(dns, 4) != 1) return null
+        val flags = readU16(dns, 2)
+        if ((flags and 0x8000) != 0 || (flags and 0x7800) != 0) return null
+
         val labels = ArrayList<String>()
         var offset = 12
         while (offset < dns.size) {
@@ -220,6 +225,40 @@ class GuardianVpnService : VpnService() {
         }
         if (labels.isEmpty() || offset + 4 > dns.size) return null
         return labels.joinToString(".").lowercase(Locale.ROOT).trimEnd('.')
+    }
+
+    /**
+     * A matching transaction ID alone is insufficient: another delayed response
+     * could reuse it. Verify the response bit, one-question count, and exact
+     * uncompressed question section (QNAME, QTYPE, and QCLASS).
+     */
+    private fun isMatchingDnsReply(query: ByteArray, reply: ByteArray, replyLength: Int): Boolean {
+        if (query.size < 17 || replyLength < 17) return false
+        val flags = readU16(reply, 2)
+        if ((flags and 0x8000) == 0 || (flags and 0x7800) != 0) return false
+        if (readU16(reply, 4) != 1) return false
+
+        val queryEnd = questionEnd(query) ?: return false
+        val replyEnd = questionEnd(reply, replyLength) ?: return false
+        if (queryEnd != replyEnd) return false
+        for (i in 12 until queryEnd) {
+            if (query[i] != reply[i]) return false
+        }
+        return true
+    }
+
+    private fun questionEnd(data: ByteArray, limit: Int = data.size): Int? {
+        if (limit < 17 || readU16(data, 4) != 1) return null
+        var offset = 12
+        while (offset < limit) {
+            val length = data[offset].toInt() and 0xff
+            offset++
+            if (length == 0) break
+            if (length > 63 || offset + length > limit || (length and 0xc0) != 0) return null
+            offset += length
+        }
+        if (offset + 4 > limit) return null
+        return offset + 4
     }
 
     private fun makeNxDomain(query: ByteArray): ByteArray {

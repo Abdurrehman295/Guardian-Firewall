@@ -153,10 +153,10 @@ class GuardianVpnService : VpnService() {
         // DNS datagrams must not be fragmented: this small engine does not
         // reassemble IPv4 fragments and must not parse fragment payload as UDP.
         if ((readU16(packet, 6) and 0x3fff) != 0) return null
-        val expectedDnsAddress = InetAddress.getByName(VIRTUAL_DNS).address
-        for (i in 0 until 4) {
-            if (packet[16 + i] != expectedDnsAddress[i]) return null
-        }
+        if ((packet[16].toInt() and 0xff) != 10 ||
+            (packet[17].toInt() and 0xff) != 111 ||
+            (packet[18].toInt() and 0xff) != 0 ||
+            (packet[19].toInt() and 0xff) != 2) return null
 
         val udpOffset = ipHeaderLength
         val sourcePort = readU16(packet, udpOffset)

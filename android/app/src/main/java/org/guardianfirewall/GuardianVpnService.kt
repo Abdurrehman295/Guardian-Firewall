@@ -148,12 +148,22 @@ class GuardianVpnService : VpnService() {
         if (ipHeaderLength < 20 || packet.size < ipHeaderLength + 8) return null
         if ((packet[9].toInt() and 0xff) != 17) return null
 
+        val ipTotalLength = readU16(packet, 2)
+        if (ipTotalLength < ipHeaderLength + 8 || ipTotalLength > packet.size) return null
+        // DNS datagrams must not be fragmented: this small engine does not
+        // reassemble IPv4 fragments and must not parse fragment payload as UDP.
+        if ((readU16(packet, 6) and 0x3fff) != 0) return null
+        val expectedDnsAddress = InetAddress.getByName(VIRTUAL_DNS).address
+        for (i in 0 until 4) {
+            if (packet[16 + i] != expectedDnsAddress[i]) return null
+        }
+
         val udpOffset = ipHeaderLength
         val sourcePort = readU16(packet, udpOffset)
         val destinationPort = readU16(packet, udpOffset + 2)
         val udpLength = readU16(packet, udpOffset + 4)
         if (destinationPort != 53 || udpLength < 20 ||
-            udpOffset + udpLength > packet.size) return null
+            udpOffset + udpLength > ipTotalLength) return null
 
         val dnsOffset = udpOffset + 8
         val dnsLength = udpLength - 8

@@ -12,7 +12,6 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
-import java.util.Locale
 
 /**
  * Early-access DNS filter.
